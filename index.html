@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Claude Code 完整架構與啟動圖合輯</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#0f172a; color:#e2e8f0; font-family:-apple-system,"Segoe UI",system-ui,sans-serif; height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+  #header { padding:10px 16px; background:#1e293b; border-bottom:1px solid #334155; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  #header h1 { font-size:15px; font-weight:600; color:#f1f5f9; }
+  #header .meta { font-size:12px; color:#94a3b8; }
+  #header .hint { margin-left:auto; font-size:12px; color:#64748b; }
+  #viewer { flex:1; position:relative; overflow:hidden; cursor:grab; background:#0b1220; }
+  #viewer.grabbing { cursor:grabbing; }
+  #viewer img { position:absolute; top:0; left:0; transform-origin:0 0; user-select:none; -webkit-user-drag:none; }
+  #badge { position:absolute; right:12px; bottom:12px; background:rgba(15,23,42,0.8); padding:3px 8px; border-radius:4px; font-size:12px; color:#7dd3fc; }
+  .arrow { position:absolute; top:50%; transform:translateY(-50%); background:rgba(30,41,59,0.7); border:1px solid #475569; color:#e2e8f0; font-size:24px; width:42px; height:60px; border-radius:8px; cursor:pointer; z-index:5; }
+  .arrow:hover { background:#334155; }
+  #prev { left:12px; } #next { right:12px; }
+  #nav { padding:8px 16px; background:#1e293b; border-top:1px solid #334155; display:flex; align-items:center; gap:10px; justify-content:center; flex-wrap:wrap; }
+  #nav button { background:#334155; border:1px solid #475569; color:#e2e8f0; padding:5px 12px; border-radius:5px; cursor:pointer; font-size:13px; }
+  #nav button:hover { background:#475569; }
+  #nav button:disabled { opacity:0.4; cursor:not-allowed; }
+  #counter { font-size:13px; color:#cbd5e1; min-width:64px; text-align:center; }
+  #speed-select { background:#334155; border:1px solid #475569; color:#e2e8f0; padding:4px 8px; border-radius:4px; font-size:13px; cursor:pointer; }
+  #speed-select:focus { outline:none; border-color:#a78bfa; }
+  #speed-select option:checked { background:#3730a3; }
+  #btn-play { min-width:88px; }
+  #btn-play.playing { background:#7c3aed; color:#fff; }
+  #thumbs { display:flex; gap:6px; padding:8px 12px; background:#0b1220; border-top:1px solid #1e293b; overflow-x:auto; }
+  #thumbs img { height:54px; border:2px solid transparent; border-radius:4px; cursor:pointer; opacity:0.6; }
+  #thumbs img.active { border-color:#38bdf8; opacity:1; }
+</style>
+</head>
+<body>
+  <div id="header">
+    <h1>Claude Code 完整架構與啟動圖合輯</h1>
+    <span class="meta">共 <span id="total">0</span> 頁</span>
+    <span class="hint">← → 換頁 · 滾輪縮放 · 拖曳平移 · 雙擊還原 · Space 播放/暫停</span>
+  </div>
+  <div id="viewer">
+    <button class="arrow" id="prev">‹</button>
+    <img id="img" alt="">
+    <button class="arrow" id="next">›</button>
+    <div id="badge">100%</div>
+  </div>
+  <div id="nav">
+    <button id="btn-prev">‹ 上一頁</button>
+    <span id="counter">1 / 1</span>
+    <button id="btn-next">下一頁 ›</button>
+    <select id="speed-select">
+      <option value="5000">5 秒</option>
+      <option value="10000" selected>10 秒</option>
+      <option value="15000">15 秒</option>
+      <option value="20000">20 秒</option>
+      <option value="30000">30 秒</option>
+    </select>
+    <button id="btn-play">▶ 自動播放</button>
+  </div>
+  <div id="thumbs"></div>
+<script>
+const PREFIX = 'png/Claude_Code_完整架構與啟動圖合輯-p';
+const COUNT = 33;
+const IMAGES = Array.from({ length: COUNT }, (_, i) => {
+  const n = String(i + 1).padStart(3, '0');
+  return { file: PREFIX + n + '.png', label: 'P' + n };
+});
+const viewer = document.getElementById('viewer');
+const img = document.getElementById('img');
+const badge = document.getElementById('badge');
+const counter = document.getElementById('counter');
+const thumbs = document.getElementById('thumbs');
+document.getElementById('total').textContent = IMAGES.length;
+let curIdx = 0, scale = 1, tx = 0, ty = 0;
+
+function applyTransform() {
+  img.style.transform = `matrix(${scale},0,0,${scale},${tx},${ty})`;
+  badge.textContent = Math.round(scale * 100) + '%';
+}
+function fitImage() {
+  const PAD = 24;
+  scale = Math.min((viewer.clientWidth - PAD * 2) / img.naturalWidth,
+                   (viewer.clientHeight - PAD * 2) / img.naturalHeight);
+  if (!isFinite(scale) || scale <= 0) scale = 1;
+  tx = (viewer.clientWidth - img.naturalWidth * scale) / 2;
+  ty = (viewer.clientHeight - img.naturalHeight * scale) / 2;
+  applyTransform();
+}
+function loadImage(idx) {
+  curIdx = Math.max(0, Math.min(idx, IMAGES.length - 1));
+  img.onload = () => fitImage();
+  img.src = IMAGES[curIdx].file;
+  counter.textContent = (curIdx + 1) + ' / ' + IMAGES.length;
+  document.getElementById('btn-prev').disabled = curIdx === 0;
+  document.getElementById('btn-next').disabled = curIdx === IMAGES.length - 1;
+  [...thumbs.children].forEach((t, i) => t.classList.toggle('active', i === curIdx));
+  const active = thumbs.children[curIdx];
+  if (active) active.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+}
+IMAGES.forEach((im, i) => {
+  const t = document.createElement('img');
+  t.src = im.file; t.title = im.label; t.loading = 'lazy';
+  t.onclick = () => loadImage(i);
+  thumbs.appendChild(t);
+});
+document.getElementById('prev').onclick = () => loadImage(curIdx - 1);
+document.getElementById('next').onclick = () => loadImage(curIdx + 1);
+document.getElementById('btn-prev').onclick = () => loadImage(curIdx - 1);
+document.getElementById('btn-next').onclick = () => loadImage(curIdx + 1);
+viewer.addEventListener('wheel', e => {
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.13 : 1 / 1.13;
+  const newScale = Math.min(Math.max(scale * factor, 0.1), 25);
+  const vr = viewer.getBoundingClientRect();
+  const cx = e.clientX - vr.left, cy = e.clientY - vr.top;
+  tx = cx - (cx - tx) * (newScale / scale);
+  ty = cy - (cy - ty) * (newScale / scale);
+  scale = newScale;
+  applyTransform();
+}, { passive: false });
+let dragging = false, sx = 0, sy = 0;
+viewer.addEventListener('mousedown', e => { dragging = true; sx = e.clientX - tx; sy = e.clientY - ty; viewer.classList.add('grabbing'); });
+window.addEventListener('mousemove', e => { if (!dragging) return; tx = e.clientX - sx; ty = e.clientY - sy; applyTransform(); });
+window.addEventListener('mouseup', () => { dragging = false; viewer.classList.remove('grabbing'); });
+viewer.addEventListener('dblclick', () => fitImage());
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft') loadImage(curIdx - 1);
+  else if (e.key === 'ArrowRight') loadImage(curIdx + 1);
+});
+window.addEventListener('resize', () => fitImage());
+let autoInterval = null;
+const btnPlay = document.getElementById('btn-play');
+const speedSelect = document.getElementById('speed-select');
+function autoNext() {
+  if (curIdx < IMAGES.length - 1) { loadImage(curIdx + 1); }
+  else { stopAuto(); loadImage(0); }
+}
+function stopAuto() {
+  clearInterval(autoInterval); autoInterval = null;
+  btnPlay.textContent = '▶ 自動播放'; btnPlay.classList.remove('playing');
+}
+btnPlay.onclick = () => {
+  if (autoInterval) { stopAuto(); }
+  else {
+    autoInterval = setInterval(autoNext, parseInt(speedSelect.value));
+    btnPlay.textContent = '⏸ 暫停'; btnPlay.classList.add('playing');
+  }
+};
+speedSelect.addEventListener('change', () => {
+  if (autoInterval) { clearInterval(autoInterval); autoInterval = setInterval(autoNext, parseInt(speedSelect.value)); }
+});
+document.addEventListener('keydown', e => { if (e.key === ' ') { e.preventDefault(); btnPlay.click(); } });
+loadImage(0);
+</script>
+</body>
+</html>
